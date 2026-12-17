@@ -467,7 +467,9 @@
       border: 2px solid #f0f0f0;
     }
 
-    .docs-form input[type="text"] {
+    .docs-form input[type="text"],
+    .docs-form select,
+    .docs-form textarea {
       width: 100%;
       padding: 12px 16px;
       border: 2px solid #e0e0e0;
@@ -479,7 +481,130 @@
       transition: all 0.3s ease;
     }
 
-    .docs-form input[type="text"]:focus {
+    .docs-form select {
+      background: white;
+      cursor: pointer;
+    }
+
+    .docs-form textarea {
+      min-height: 80px;
+      resize: vertical;
+    }
+
+    .docs-form .type-fields {
+      display: none;
+    }
+
+    .docs-form .type-fields.active {
+      display: block;
+    }
+
+    .docs-form .style-heading {
+      margin: 8px 0 12px;
+      font-size: 1.1rem;
+      color: #333;
+    }
+
+    .docs-form .style-layout {
+      display: flex;
+      gap: 20px;
+      align-items: flex-start;
+    }
+
+    .docs-form .style-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0 12px;
+    }
+
+    .docs-form .style-grid select {
+      padding: 10px 12px;
+    }
+
+    .docs-form .style-grid label {
+      font-size: 0.85rem;
+      margin-bottom: 4px;
+    }
+
+    .docs-form input[type="number"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 2px solid #e0e0e0;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 1rem;
+      margin-bottom: 12px;
+      box-sizing: border-box;
+    }
+
+    .docs-form input[type="color"] {
+      width: 100%;
+      height: 44px;
+      padding: 4px;
+      border: 2px solid #e0e0e0;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      box-sizing: border-box;
+      cursor: pointer;
+    }
+
+    .docs-form .style-preview {
+      flex: 0 0 160px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 160px;
+      background: white;
+      border: 2px solid #e0e0e0;
+      border-radius: 8px;
+      padding: 8px;
+      box-sizing: border-box;
+      font-size: 0.85rem;
+      color: #666;
+      text-align: center;
+    }
+
+    .docs-form .style-preview canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .docs-form .style-warning {
+      color: #b45309;
+      font-size: 0.9rem;
+      margin-bottom: 12px;
+    }
+
+    .docs-form .style-warning:empty {
+      display: none;
+    }
+
+    @media (max-width: 560px) {
+      .docs-form .style-layout {
+        flex-direction: column-reverse;
+      }
+
+      .docs-form .style-preview {
+        flex-basis: auto;
+        width: 160px;
+        align-self: center;
+      }
+    }
+
+    .docs-form .checkbox-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 400;
+      margin-bottom: 16px;
+      cursor: pointer;
+    }
+
+    .docs-form input[type="text"]:focus,
+    .docs-form select:focus,
+    .docs-form textarea:focus {
       outline: none;
       border-color: #667eea;
       box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
@@ -710,35 +835,132 @@
       return url.toString();
     }
 
-    async function generateQrDataUrl(text, size, color) {
-      return new Promise((resolve, reject) => {
-        try {
-          const tempDiv = document.createElement('div');
-          const qr = new QRCode(tempDiv, {
-            text: text,
-            width: size,
-            height: size,
-            colorDark: color,
-            colorLight: '#ffffff',
-            correctLevel: QRCode.CorrectLevel.H,
-          });
+    // ===== QR CODE STYLES =====
+    const QR_STYLE_DEFAULTS = {
+      size: 300,
+      margin: 4,
+      dots: 'square',
+      corners: 'square',
+      fg: '#000000',
+      bg: '#ffffff',
+    };
+    const QR_DOT_STYLES = ['square', 'rounded', 'dots'];
+    const QR_CORNER_STYLES = ['square', 'rounded', 'circle'];
 
-          setTimeout(() => {
-            try {
-              const canvas = tempDiv.querySelector('canvas');
-              if (canvas) {
-                resolve(canvas.toDataURL('image/png'));
-              } else {
-                reject(new Error('Failed to create QR code canvas'));
-              }
-            } catch (e) {
-              reject(e);
-            }
-          }, 100);
-        } catch (e) {
-          reject(e);
+    // Fill in defaults and drop anything invalid (style values can come from a shared link)
+    function normalizeStyle(style = {}) {
+      const s = { ...QR_STYLE_DEFAULTS };
+      const isColor = v => /^#[0-9a-f]{6}$/i.test(v);
+      const size = parseInt(style.size, 10);
+      const margin = parseInt(style.margin, 10);
+      if (size) s.size = Math.min(1000, Math.max(100, size));
+      if (!isNaN(margin)) s.margin = Math.min(10, Math.max(0, margin));
+      if (QR_DOT_STYLES.includes(style.dots)) s.dots = style.dots;
+      if (QR_CORNER_STYLES.includes(style.corners)) s.corners = style.corners;
+      if (isColor(style.fg)) s.fg = style.fg.toLowerCase();
+      if (isColor(style.bg)) s.bg = style.bg.toLowerCase();
+      return s;
+    }
+
+    // WCAG contrast ratio between two #rrggbb colors
+    function contrastRatio(a, b) {
+      const luminance = hex => {
+        const [r, g, b] = [1, 3, 5].map(i => {
+          const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const [la, lb] = [luminance(a), luminance(b)];
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    // Returns a warning if the colors may make the code hard to scan, or null
+    function styleWarning(style) {
+      if (contrastRatio(style.fg, style.bg) < 4) {
+        return 'Low contrast between colors. Some scanners may not read this code.';
+      }
+      if (contrastRatio(style.fg, '#000000') > contrastRatio(style.bg, '#000000')) {
+        return 'Light dots on a dark background. Many scanners can\'t read inverted codes.';
+      }
+      return null;
+    }
+
+    function renderQrCanvas(text, style) {
+      const s = normalizeStyle(style);
+      // qrcodejs 1.0.0 keeps its module grid in _oQRCode; we draw it ourselves to support styles
+      const model = new QRCode(document.createElement('div'), {
+        text: text,
+        correctLevel: QRCode.CorrectLevel.H,
+      })._oQRCode;
+      const n = model.getModuleCount();
+
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = s.size;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = s.bg;
+      ctx.fillRect(0, 0, s.size, s.size);
+      ctx.fillStyle = s.fg;
+
+      const cell = s.size / (n + 2 * s.margin);
+      // Round module edges to whole pixels so adjacent modules don't leave hairline gaps
+      const edge = i => Math.round((s.margin + i) * cell);
+      const isDark = (r, c) => r >= 0 && c >= 0 && r < n && c < n && model.isDark(r, c);
+      const finders = [[0, 0], [0, n - 7], [n - 7, 0]];
+      const inFinder = (r, c) => finders.some(([fr, fc]) => r >= fr && r < fr + 7 && c >= fc && c < fc + 7);
+
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (!isDark(r, c) || inFinder(r, c)) continue;
+          const x = edge(c), y = edge(r);
+          const w = edge(c + 1) - x, h = edge(r + 1) - y;
+          ctx.beginPath();
+          if (s.dots === 'dots') {
+            ctx.arc(x + w / 2, y + h / 2, cell * 0.45, 0, 2 * Math.PI);
+          } else if (s.dots === 'rounded') {
+            // Round only the corners not touching another dark module, so runs join into smooth shapes
+            const up = isDark(r - 1, c), down = isDark(r + 1, c);
+            const left = isDark(r, c - 1), right = isDark(r, c + 1);
+            const rad = cell / 2;
+            ctx.roundRect(x, y, w, h, [
+              !up && !left ? rad : 0,
+              !up && !right ? rad : 0,
+              !down && !right ? rad : 0,
+              !down && !left ? rad : 0,
+            ]);
+          } else {
+            ctx.rect(x, y, w, h);
+          }
+          ctx.fill();
         }
-      });
+      }
+
+      // Draw each finder pattern as whole shapes: a 7x7 ring around a 3x3 center
+      const shape = (r, c, modules, color) => {
+        const x = edge(c), y = edge(r);
+        const size = edge(c + modules) - x;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        if (s.corners === 'circle') {
+          ctx.arc(x + size / 2, y + size / 2, size / 2, 0, 2 * Math.PI);
+        } else if (s.corners === 'rounded') {
+          ctx.roundRect(x, y, size, size, size * 0.3);
+        } else {
+          ctx.rect(x, y, size, size);
+        }
+        ctx.fill();
+      };
+      for (const [fr, fc] of finders) {
+        shape(fr, fc, 7, s.fg);
+        shape(fr + 1, fc + 1, 5, s.bg);
+        shape(fr + 2, fc + 2, 3, s.fg);
+      }
+
+      return canvas;
+    }
+
+    async function generateQrDataUrl(text, style) {
+      return renderQrCanvas(text, style).toDataURL('image/png');
     }
 
     function downloadDataUrl(dataUrl, filename) {
@@ -780,7 +1002,7 @@
 
       try {
         const qrUrl = buildQrUrl(token);
-        const dataUrl = await generateQrDataUrl(qrUrl, state.qrSize, state.qrColor);
+        const dataUrl = await generateQrDataUrl(qrUrl, { size: state.qrSize, fg: state.qrColor });
         state.singleQrDataUrl = dataUrl;
 
         displayQrPreview(dataUrl);
@@ -799,7 +1021,7 @@
 
       try {
         const qrUrl = buildQrUrl(token);
-        const dataUrl = await generateQrDataUrl(qrUrl, state.qrSize, state.qrColor);
+        const dataUrl = await generateQrDataUrl(qrUrl, { size: state.qrSize, fg: state.qrColor });
         state.singleQrDataUrl = dataUrl;
         displayQrPreview(dataUrl);
       } catch (e) {
@@ -849,7 +1071,7 @@
         for (let i = 0; i < tokens.length; i++) {
           const token = tokens[i];
           const qrUrl = buildQrUrl(token);
-          const dataUrl = await generateQrDataUrl(qrUrl, state.qrSize, state.qrColor);
+          const dataUrl = await generateQrDataUrl(qrUrl, { size: state.qrSize, fg: state.qrColor });
           state.bulkQrDataUrls.set(token, dataUrl);
 
           progressDiv.innerHTML = `<div class="empty-state">Generating... ${i + 1} of ${tokens.length}</div>`;
@@ -961,20 +1183,142 @@
       }
     }
 
+    // ===== QR CODE TYPES =====
+    function fieldValue(id) {
+      return document.getElementById(id).value.trim();
+    }
+
+    // Escape reserved characters in Wi-Fi payload values
+    function escapeWifi(text) {
+      return text.replace(/([\\;,:"])/g, '\\$1');
+    }
+
+    // Escape reserved characters in vCard property values
+    function escapeVcard(text) {
+      return text.replace(/([\\;,])/g, '\\$1').replace(/\n/g, '\\n');
+    }
+
+    // Each builder returns the text to encode, or throws an Error with a user-facing message
+    const qrTypes = {
+      url() {
+        const url = fieldValue('urlInput');
+        if (!url) throw new Error('Please enter a URL');
+        return url;
+      },
+      text() {
+        const text = document.getElementById('textValue').value;
+        if (!text.trim()) throw new Error('Please enter some text');
+        return text;
+      },
+      wifi() {
+        const ssid = fieldValue('wifiSsid');
+        const encryption = document.getElementById('wifiEncryption').value;
+        const password = document.getElementById('wifiPassword').value;
+        const hidden = document.getElementById('wifiHidden').checked;
+        if (!ssid) throw new Error('Please enter a network name');
+        if (encryption !== 'nopass' && !password) throw new Error('Please enter the network password');
+        let text = `WIFI:T:${encryption};S:${escapeWifi(ssid)};`;
+        if (encryption !== 'nopass') text += `P:${escapeWifi(password)};`;
+        if (hidden) text += 'H:true;';
+        return text + ';';
+      },
+      vcard() {
+        const first = fieldValue('vcardFirst');
+        const last = fieldValue('vcardLast');
+        if (!first && !last) throw new Error('Please enter a first or last name');
+        const lines = [
+          'BEGIN:VCARD',
+          'VERSION:3.0',
+          `N:${escapeVcard(last)};${escapeVcard(first)};;;`,
+          `FN:${escapeVcard([first, last].filter(Boolean).join(' '))}`,
+        ];
+        const optional = { ORG: 'vcardOrg', TEL: 'vcardPhone', EMAIL: 'vcardEmail', URL: 'vcardUrl' };
+        for (const [prop, id] of Object.entries(optional)) {
+          const value = fieldValue(id);
+          if (value) lines.push(`${prop}:${escapeVcard(value)}`);
+        }
+        lines.push('END:VCARD');
+        return lines.join('\n');
+      },
+      email() {
+        const to = fieldValue('emailTo');
+        if (!to) throw new Error('Please enter an email address');
+        const params = [];
+        const subject = fieldValue('emailSubject');
+        const body = document.getElementById('emailBody').value;
+        if (subject) params.push(`subject=${encodeURIComponent(subject)}`);
+        if (body.trim()) params.push(`body=${encodeURIComponent(body)}`);
+        return `mailto:${to}${params.length ? `?${params.join('&')}` : ''}`;
+      },
+      phone() {
+        const number = fieldValue('phoneNumber').replace(/[^\d+*#]/g, '');
+        if (!number) throw new Error('Please enter a phone number');
+        return `tel:${number}`;
+      },
+      sms() {
+        const number = fieldValue('smsNumber').replace(/[^\d+*#]/g, '');
+        if (!number) throw new Error('Please enter a phone number');
+        return `SMSTO:${number}:${document.getElementById('smsMessage').value}`;
+      },
+    };
+
+    // This page's address without query or hash. Unlike origin + pathname,
+    // this still works when the page is opened from disk (origin is "null").
+    function pageBaseUrl() {
+      return window.location.href.split(/[?#]/)[0];
+    }
+
+    // ===== STYLE FORM =====
+    function formStyle() {
+      return normalizeStyle({
+        dots: document.getElementById('styleDots').value,
+        corners: document.getElementById('styleCorners').value,
+        fg: document.getElementById('styleFg').value,
+        bg: document.getElementById('styleBg').value,
+        size: document.getElementById('styleSize').value,
+        margin: document.getElementById('styleMargin').value,
+      });
+    }
+
+    // Link parameters for every style option that differs from the default
+    function styleParams(style) {
+      return Object.keys(QR_STYLE_DEFAULTS)
+        .filter(key => style[key] !== QR_STYLE_DEFAULTS[key])
+        .map(key => `&${key}=${encodeURIComponent(String(style[key]).replace(/^#/, ''))}`)
+        .join('');
+    }
+
+    function updateStylePreview() {
+      const style = formStyle();
+      let text;
+      try {
+        text = qrTypes[document.getElementById('qrType').value]();
+      } catch (e) {
+        text = 'https://example.com'; // Sample content so styles can be previewed before filling in the form
+      }
+
+      const preview = document.getElementById('stylePreview');
+      try {
+        preview.replaceChildren(renderQrCanvas(text, style));
+      } catch (e) {
+        preview.textContent = 'Content too long for a QR code';
+      }
+      document.getElementById('styleWarning').textContent = styleWarning(style) || '';
+    }
+
     // ===== QR LINK GENERATOR =====
     function generateQrLink() {
-      const urlInput = document.getElementById('urlInput');
-      const url = urlInput.value.trim();
-
-      if (!url) {
-        alert('Please enter a URL');
+      const type = document.getElementById('qrType').value;
+      let url;
+      try {
+        url = qrTypes[type]();
+      } catch (e) {
+        alert(e.message);
         return;
       }
 
-      const origin = window.location.origin;
-      const path = window.location.pathname;
       const encodedUrl = encodeURIComponent(url);
-      const fullLink = `${origin}${path}?url=${encodedUrl}`;
+      const fullLink = `${pageBaseUrl()}?url=${encodedUrl}${styleParams(formStyle())}`;
 
       const qrLink = document.getElementById('qrLink');
       const linkText = document.getElementById('generatedLinkText');
@@ -1000,6 +1344,28 @@
     }
 
     function setupFormListeners() {
+      document.getElementById('qrType').addEventListener('change', (e) => {
+        document.querySelectorAll('.type-fields').forEach(el => {
+          el.classList.toggle('active', el.dataset.type === e.target.value);
+        });
+      });
+
+      // Any edit changes what the code looks like, and makes a previously generated link stale
+      const form = document.querySelector('.docs-form');
+      let previewQueued = false;
+      const onFormEdit = () => {
+        document.getElementById('generatedLinkContainer').classList.remove('show');
+        if (previewQueued) return;
+        previewQueued = true;
+        requestAnimationFrame(() => {
+          previewQueued = false;
+          updateStylePreview();
+        });
+      };
+      form.addEventListener('input', onFormEdit);
+      form.addEventListener('change', onFormEdit);
+      updateStylePreview();
+
       const urlInput = document.getElementById('urlInput');
       if (urlInput) {
         urlInput.addEventListener('keypress', (e) => {
@@ -1012,6 +1378,18 @@
     }
 
     // ===== IMAGE MODE HANDLER =====
+    function styleFromParams(params) {
+      const style = {};
+      for (const key of Object.keys(QR_STYLE_DEFAULTS)) {
+        if (params.has(key)) style[key] = params.get(key);
+      }
+      // Colors may be given with or without the leading #
+      for (const key of ['fg', 'bg']) {
+        if (style[key] && !style[key].startsWith('#')) style[key] = `#${style[key]}`;
+      }
+      return normalizeStyle(style);
+    }
+
     async function initializeImageMode() {
       const params = new URLSearchParams(window.location.search);
       const url = params.get('url');
@@ -1024,7 +1402,7 @@
       document.body.classList.add('image-mode');
 
       try {
-        const dataUrl = await generateQrDataUrl(url, 300, '#000000');
+        const dataUrl = await generateQrDataUrl(url, styleFromParams(params));
 
         document.getElementById('dashboardContainer').innerHTML = '';
 
@@ -1042,37 +1420,133 @@
     function showDocumentation() {
       document.body.classList.add('docs-mode');
       const dashboard = document.getElementById('dashboardContainer');
-      const origin = window.location.origin;
-      const path = window.location.pathname;
+      const base = pageBaseUrl();
 
       const exampleUrls = {
         simple: 'https://example.com',
         withParams: 'https://domain.com?first_option=abc&second_option=def',
         event: 'https://events.example.com/register?ticket_id=TICKET_001',
-        github: 'https://github.com'
+        github: 'https://github.com',
+        wifi: 'WIFI:T:WPA;S:GuestNetwork;P:welcome123;;',
+        vcard: 'BEGIN:VCARD\nVERSION:3.0\nN:Doe;Jane;;;\nFN:Jane Doe\nEMAIL:jane@example.com\nEND:VCARD',
+        phone: 'tel:+15551234567'
       };
+      const styledExample = `${base}?url=https%3A%2F%2Fexample.com&dots=rounded&corners=circle&fg=1a73e8`;
 
       function encodeForUrl(url) {
         return encodeURIComponent(url);
       }
 
       function buildExampleLink(url, label) {
-        return `<a href="${origin}${path}?url=${encodeForUrl(url)}" style="color: #667eea;">${label}</a>`;
+        return `<a href="${base}?url=${encodeForUrl(url)}" style="color: #667eea;">${label}</a>`;
       }
 
       dashboard.innerHTML = `
         <div class="docs-container">
           <h1>QR Code Generator</h1>
-          <p>Generate QR codes for any URL by passing it as a query parameter.</p>
+          <p>Generate QR codes for URLs, Wi-Fi networks, contacts, email, phone numbers, SMS, or plain text.</p>
 
           <div class="docs-form">
             <h2 style="margin-top: 0;">Generate Your QR Code</h2>
-            <input
-              type="text"
-              id="urlInput"
-              placeholder="Enter any URL (e.g., https://example.com?param=value)"
-              autocomplete="off"
-            >
+            <label for="qrType">QR Code Type</label>
+            <select id="qrType">
+              <option value="url">Website URL</option>
+              <option value="text">Plain Text</option>
+              <option value="wifi">Wi-Fi Network</option>
+              <option value="vcard">Contact (vCard)</option>
+              <option value="email">Email</option>
+              <option value="phone">Phone Number</option>
+              <option value="sms">SMS Message</option>
+            </select>
+
+            <div class="type-fields active" data-type="url">
+              <input
+                type="text"
+                id="urlInput"
+                placeholder="Enter any URL (e.g., https://example.com?param=value)"
+                autocomplete="off"
+              >
+            </div>
+
+            <div class="type-fields" data-type="text">
+              <textarea id="textValue" placeholder="Any text you like"></textarea>
+            </div>
+
+            <div class="type-fields" data-type="wifi">
+              <input type="text" id="wifiSsid" placeholder="Network name (SSID)" autocomplete="off">
+              <select id="wifiEncryption">
+                <option value="WPA">WPA/WPA2/WPA3</option>
+                <option value="WEP">WEP</option>
+                <option value="nopass">None (open network)</option>
+              </select>
+              <input type="text" id="wifiPassword" placeholder="Password" autocomplete="off">
+              <label class="checkbox-label"><input type="checkbox" id="wifiHidden"> Hidden network</label>
+            </div>
+
+            <div class="type-fields" data-type="vcard">
+              <input type="text" id="vcardFirst" placeholder="First name" autocomplete="off">
+              <input type="text" id="vcardLast" placeholder="Last name" autocomplete="off">
+              <input type="text" id="vcardOrg" placeholder="Organization (optional)" autocomplete="off">
+              <input type="text" id="vcardPhone" placeholder="Phone (optional)" autocomplete="off">
+              <input type="text" id="vcardEmail" placeholder="Email (optional)" autocomplete="off">
+              <input type="text" id="vcardUrl" placeholder="Website (optional)" autocomplete="off">
+            </div>
+
+            <div class="type-fields" data-type="email">
+              <input type="text" id="emailTo" placeholder="To (e.g., someone@example.com)" autocomplete="off">
+              <input type="text" id="emailSubject" placeholder="Subject (optional)" autocomplete="off">
+              <textarea id="emailBody" placeholder="Message (optional)"></textarea>
+            </div>
+
+            <div class="type-fields" data-type="phone">
+              <input type="text" id="phoneNumber" placeholder="Phone number (e.g., +1 555 123 4567)" autocomplete="off">
+            </div>
+
+            <div class="type-fields" data-type="sms">
+              <input type="text" id="smsNumber" placeholder="Phone number (e.g., +1 555 123 4567)" autocomplete="off">
+              <textarea id="smsMessage" placeholder="Message (optional)"></textarea>
+            </div>
+
+            <h3 class="style-heading">Style</h3>
+            <div class="style-layout">
+              <div class="style-grid">
+                <div>
+                  <label for="styleDots">Dots</label>
+                  <select id="styleDots">
+                    <option value="square">Square</option>
+                    <option value="rounded">Rounded</option>
+                    <option value="dots">Dots</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="styleCorners">Corners</label>
+                  <select id="styleCorners">
+                    <option value="square">Square</option>
+                    <option value="rounded">Rounded</option>
+                    <option value="circle">Circle</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="styleFg">Foreground</label>
+                  <input type="color" id="styleFg" value="${QR_STYLE_DEFAULTS.fg}">
+                </div>
+                <div>
+                  <label for="styleBg">Background</label>
+                  <input type="color" id="styleBg" value="${QR_STYLE_DEFAULTS.bg}">
+                </div>
+                <div>
+                  <label for="styleSize">Size (px)</label>
+                  <input type="number" id="styleSize" value="${QR_STYLE_DEFAULTS.size}" min="100" max="1000" step="50">
+                </div>
+                <div>
+                  <label for="styleMargin">Margin (modules)</label>
+                  <input type="number" id="styleMargin" value="${QR_STYLE_DEFAULTS.margin}" min="0" max="10" step="1">
+                </div>
+              </div>
+              <div class="style-preview" id="stylePreview" aria-label="Style preview"></div>
+            </div>
+            <div class="style-warning" id="styleWarning"></div>
+
             <button onclick="generateQrLink()">Generate QR Code Link</button>
             <div id="generatedLinkContainer" class="generated-link">
               <p>Click below to view your QR code:</p>
@@ -1088,7 +1562,7 @@
           <p>Add a <code>url</code> parameter to the page URL to generate a QR code:</p>
 
           <div class="docs-example">
-            <code>${origin}${path}?url=https%3A%2F%2Fexample.com</code>
+            <code>${base}?url=https%3A%2F%2Fexample.com</code>
           </div>
 
           <h2>Examples</h2>
@@ -1114,6 +1588,46 @@
           <p>Generates a QR code for an event registration page with a ticket ID.</p>
           <p>${buildExampleLink(exampleUrls.event, 'Try it →')}</p>
 
+          <h2>Other QR Code Types</h2>
+          <p>The <code>url</code> parameter can hold any text, not just a website. Pick a type in the form above to build these for you, or write them yourself:</p>
+
+          <h3>Wi-Fi Network</h3>
+          <div class="docs-example">
+            <code>?url=WIFI%3AT%3AWPA%3BS%3AGuestNetwork%3BP%3Awelcome123%3B%3B</code>
+          </div>
+          <p>Encodes <code>WIFI:T:WPA;S:GuestNetwork;P:welcome123;;</code>. Scanning it offers to join the network.</p>
+          <p>${buildExampleLink(exampleUrls.wifi, 'Try it →')}</p>
+
+          <h3>Contact (vCard)</h3>
+          <div class="docs-example">
+            <code>?url=BEGIN%3AVCARD%0AVERSION%3A3.0%0AN%3ADoe%3BJane%3B%3B%3B%0AFN%3AJane%20Doe%0AEMAIL%3Ajane%40example.com%0AEND%3AVCARD</code>
+          </div>
+          <p>Encodes a vCard for Jane Doe. Scanning it offers to save the contact.</p>
+          <p>${buildExampleLink(exampleUrls.vcard, 'Try it →')}</p>
+
+          <h3>Phone Number</h3>
+          <div class="docs-example">
+            <code>?url=tel%3A%2B15551234567</code>
+          </div>
+          <p>Encodes <code>tel:+15551234567</code>. Scanning it offers to call the number. Use <code>mailto:</code> for email and <code>SMSTO:number:message</code> for text messages.</p>
+          <p>${buildExampleLink(exampleUrls.phone, 'Try it →')}</p>
+
+          <h2>Styles</h2>
+          <p>Add these parameters to change how the code looks. Use the Style section of the form above to build them with a live preview.</p>
+          <ul>
+            <li><code>dots</code>: <code>square</code> (default), <code>rounded</code>, or <code>dots</code></li>
+            <li><code>corners</code>: shape of the three large corner squares. <code>square</code> (default), <code>rounded</code>, or <code>circle</code></li>
+            <li><code>fg</code> / <code>bg</code>: foreground and background colors as hex, without the <code>#</code>. Defaults <code>000000</code> and <code>ffffff</code></li>
+            <li><code>size</code>: image width and height in pixels, 100–1000. Default <code>300</code></li>
+            <li><code>margin</code>: blank border around the code, in modules, 0–10. Default <code>4</code></li>
+          </ul>
+          <p>Keep dark dots on a light background with strong contrast. Many scanners can't read light-on-dark or low-contrast codes.</p>
+          <div class="docs-example">
+            <code>?url=https%3A%2F%2Fexample.com&amp;dots=rounded&amp;corners=circle&amp;fg=1a73e8</code>
+          </div>
+          <p>Blue rounded dots with circular corners.</p>
+          <p><a href="${styledExample}" style="color: #667eea;">Try it →</a></p>
+
           <h2>URL Encoding</h2>
           <p>The <code>url</code> parameter must be URL-encoded. Use these replacements:</p>
           <ul>
@@ -1128,7 +1642,7 @@
           <h2>Testing</h2>
           <p>Try this example:</p>
           <div class="docs-example">
-            <code>${buildExampleLink(exampleUrls.github, origin + path + '?url=https%3A%2F%2Fgithub.com')}</code>
+            <code>${buildExampleLink(exampleUrls.github, base + '?url=https%3A%2F%2Fgithub.com')}</code>
           </div>
         </div>
       `;
